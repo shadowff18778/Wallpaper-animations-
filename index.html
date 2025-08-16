@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Écran de chargement Moteur Hyper-Spatial</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Importation de la police Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;700&display=swap" rel="stylesheet">
+    <!-- Importation de Three.js et des modules de post-traitement -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/FontLoader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+    <style>
+        /* Styles de base pour le corps et l'arrière-plan */
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #000000;
+            margin: 0;
+            overflow: hidden;
+            touch-action: none; /* Empêche le défilement et le zoom sur mobile */
+        }
+        
+        canvas {
+            display: block;
+        }
+
+        /* Style pour le bouton de plein écran avec des classes Tailwind */
+        #fullscreen-btn {
+            z-index: 10;
+            transition: opacity 0.3s ease-in-out;
+        }
+    </style>
+</head>
+<body>
+
+<!-- Le canvas où la scène 3D sera rendue -->
+<canvas id="loadingCanvas"></canvas>
+
+<!-- Bouton pour passer en mode plein écran -->
+<button id="fullscreen-btn" class="fixed bottom-4 right-4 p-3 rounded-full bg-gray-800 text-white opacity-50 hover:opacity-100 focus:outline-none">
+    <!-- Icône SVG pour le bouton de plein écran -->
+    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5v-4m0 0h-4m4 0l-5-5" />
+    </svg>
+</button>
+
+<script>
+    // Références aux éléments du DOM
+    const canvas = document.getElementById('loadingCanvas');
+    const fullscreenBtn = document.getElementById('fullscreen-btn');
+    
+    // Scène Three.js, caméra et rendu
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+    const renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: true });
+    
+    // Effet de post-traitement (UnrealBloomPass)
+    let composer;
+    
+    let mouse = { x: 0, y: 0 };
+    let targetRotation = { x: 0, y: 0 };
+    let colorTransitionTime = 0;
+    
+    // Fonctions pour la rotation de la caméra avec la souris
+    function onMouseMove(event) {
+        mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+        mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+        targetRotation.x = mouse.y * 0.5;
+        targetRotation.y = mouse.x * 0.5;
+    }
+
+    // Fonctions pour le plein écran
+    function toggleFullscreen() {
+        if (!document.fullscreenElement) {
+            document.documentElement.requestFullscreen().catch(err => {
+                console.error(`Erreur lors de la tentative de mise en plein écran : ${err.message}`);
+            });
+        }
+    }
+
+    function onFullscreenChange() {
+        if (document.fullscreenElement) {
+            fullscreenBtn.style.display = 'none';
+        } else {
+            fullscreenBtn.style.display = 'block';
+        }
+    }
+
+    function onKeyDown(event) {
+        if (document.fullscreenElement && event.key !== 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+        }
+    }
+
+    // Fonction pour configurer la scène et les lumières
+    function setupScene() {
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        renderer.setClearColor(0x000000, 0);
+
+        const ambientLight = new THREE.AmbientLight(0x404040, 0.5);
+        scene.add(ambientLight);
+        
+        const coreLight = new THREE.PointLight(0x5d00ff, 1, 100);
+        coreLight.position.set(0, 0, 0);
+        scene.add(coreLight);
+        
+        camera.position.z = 5;
+
+        composer = new THREE.EffectComposer(renderer);
+        const renderPass = new THREE.RenderPass(scene, camera);
+        composer.addPass(renderPass);
+        
+        const bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 1.5, 0.4, 0.85);
+        bloomPass.threshold = 0;
+        bloomPass.strength = 1.2;
+        bloomPass.radius = 0.5;
+        composer.addPass(bloomPass);
+    }
+
+    // Fonction pour créer l'objet central qui pulse
+    function createCore() {
+        const geometry = new THREE.SphereGeometry(0.5, 32, 32);
+        const material = new THREE.MeshStandardMaterial({
+            color: 0x8a00ff,
+            emissive: 0x5d00ff,
+            emissiveIntensity: 1,
+            metalness: 0.5,
+            roughness: 0.1
+        });
+        const core = new THREE.Mesh(geometry, material);
+        scene.add(core);
+        return core;
+    }
+
+    // Fonction pour créer les anneaux holographiques
+    function createRings() {
+        const rings = [];
+        const ringDistances = [1.5, 2.5, 3.5];
+        const ringSpeeds = [0.01, -0.015, 0.02];
+        const ringColors = [0x00ffff, 0xff00ff, 0xffff00];
+
+        ringDistances.forEach((distance, index) => {
+            const geometry = new THREE.TorusGeometry(distance, 0.05, 16, 100);
+            const material = new THREE.MeshPhysicalMaterial({
+                color: ringColors[index],
+                emissive: ringColors[index],
+                emissiveIntensity: 0.8,
+                metalness: 0.8,
+                roughness: 0.1,
+                transmission: 1,
+                transparent: true,
+                opacity: 0.5
+            });
+            const ring = new THREE.Mesh(geometry, material);
+            ring.userData.speed = ringSpeeds[index];
+            rings.push(ring);
+            scene.add(ring);
+        });
+        
+        return rings;
+    }
+
+    // Fonction pour créer un système de particules
+    function createParticles() {
+        const particleCount = 4000;
+        const particles = new THREE.BufferGeometry();
+        const positions = new Float32Array(particleCount * 3);
+        
+        for (let i = 0; i < particleCount; i++) {
+            positions[i * 3] = (Math.random() - 0.5) * 40;
+            positions[i * 3 + 1] = (Math.random() - 0.5) * 40;
+            positions[i * 3 + 2] = (Math.random() - 0.5) * 40;
+        }
+
+        particles.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        
+        const particleMaterial = new THREE.PointsMaterial({
+            color: 0xd0e0ff,
+            size: 0.05,
+            transparent: true,
+            opacity: 0.5,
+            blending: THREE.AdditiveBlending
+        });
+
+        const particleSystem = new THREE.Points(particles, particleMaterial);
+        scene.add(particleSystem);
+        return particleSystem;
+    }
+
+    // L'objet, les anneaux, les particules et les textes
+    let core, rings, particleSystem, textObjects = [];
+    let previousTextPositions = [];
+    const numTexts = 7;
+    const textToDisplay = "SHADOW";
+
+    // Fonction pour créer un seul objet texte 3D
+    function createSingleTextObject(font) {
+        const material = new THREE.MeshStandardMaterial({
+            color: 0x8a00ff, // Couleur de base
+            emissive: 0x5d00ff, // Lueur
+            emissiveIntensity: 0.5,
+            metalness: 0.5,
+            roughness: 0.1
+        });
+        
+        const geometry = new THREE.TextGeometry(textToDisplay, {
+            font: font,
+            size: 0.6, // Taille ajustée ici
+            height: 0.2,
+            curveSegments: 12,
+            bevelEnabled: false
+        });
+        geometry.center();
+
+        const textMesh = new THREE.Mesh(geometry, material);
+
+        textMesh.position.set(
+            (Math.random() - 0.5) * 40,
+            (Math.random() - 0.5) * 40,
+            (Math.random() - 0.5) * 40
+        );
+
+        return textMesh;
+    }
+
+    // Fonction pour lancer la création des objets texte avec un décalage
+    function startTextSpawning(font) {
+        for (let i = 0; i < numTexts; i++) {
+            setTimeout(() => {
+                const textMesh = createSingleTextObject(font);
+                textObjects.push(textMesh);
+                scene.add(textMesh);
+                previousTextPositions.push(textMesh.position.clone());
+            }, i * 500); // 500ms de décalage entre chaque texte
+        }
+    }
+
+    // Fonction d'animation principale
+    function animate() {
+        requestAnimationFrame(animate);
+
+        // Mise à jour de la couleur du noyau et des anneaux
+        colorTransitionTime += 0.005;
+        const hue = (Math.sin(colorTransitionTime) * 0.5 + 0.5);
+        const newColor = new THREE.Color().setHSL(hue, 1.0, 0.5);
+        if (core) {
+            core.material.color.set(newColor);
+            core.material.emissive.set(newColor);
+        }
+        
+        if (rings) {
+            rings.forEach((ring, index) => {
+                const ringHue = (Math.sin(colorTransitionTime + index * 0.5) * 0.5 + 0.5);
+                const ringColor = new THREE.Color().setHSL(ringHue, 1.0, 0.5);
+                ring.material.color.set(ringColor);
+                ring.material.emissive.set(ringColor);
+            });
+        }
+
+        // Rotation du core et des anneaux
+        if (core) {
+            core.rotation.x += (targetRotation.x - core.rotation.x) * 0.05;
+            core.rotation.y += (targetRotation.y - core.rotation.y) * 0.05;
+        }
+
+        if (rings) {
+            rings.forEach((ring, index) => {
+                ring.rotation.x += ring.userData.speed * 0.5;
+                ring.rotation.y += ring.userData.speed * (1 + index * 0.2);
+            });
+        }
+        
+        if (particleSystem) {
+            particleSystem.rotation.y += 0.0005;
+
+            const positions = particleSystem.geometry.attributes.position.array;
+            
+            const mouseXScaled = mouse.x * 3;
+            const mouseYScaled = mouse.y * 3;
+
+            for (let i = 0; i < positions.length / 3; i++) {
+                const x = positions[i * 3];
+                const y = positions[i * 3 + 1];
+                const z = positions[i * 3 + 2];
+                
+                const distToCore = Math.sqrt(x*x + y*y + z*z);
+                
+                if (distToCore < 2) {
+                    positions[i * 3] *= 0.98;
+                    positions[i * 3 + 1] *= 0.98;
+                    positions[i * 3 + 2] *= 0.98;
+                } else {
+                    positions[i * 3] -= x * 0.002;
+                    positions[i * 3 + 1] -= y * 0.002;
+                    positions[i * 3 + 2] -= z * 0.002;
+                }
+                
+                const dx = x - mouseXScaled;
+                const dy = y - mouseYScaled;
+                const distToMouse = Math.sqrt(dx * dx + dy * dy + z * z);
+
+                const repulsionRadius = 2.5;
+                if (distToMouse < repulsionRadius) {
+                    const repulsionForce = (repulsionRadius - distToMouse) / repulsionRadius * 0.05;
+                    positions[i * 3] += dx * repulsionForce;
+                    positions[i * 3 + 1] += dy * repulsionForce;
+                }
+
+                if (distToCore < 0.1) {
+                    positions[i * 3] = (Math.random() - 0.5) * 40;
+                    positions[i * 3 + 1] = (Math.random() - 0.5) * 40;
+                    positions[i * 3 + 2] = (Math.random() - 0.5) * 40;
+                }
+            }
+            particleSystem.geometry.attributes.position.needsUpdate = true;
+        }
+
+        // Mise à jour de la position et de la rotation des objets texte
+        if (textObjects.length > 0 && particleSystem) {
+             const positions = particleSystem.geometry.attributes.position.array;
+            textObjects.forEach((textMesh, i) => {
+                if (i * 100 < positions.length / 3) {
+                    const particleIndex = (i + 1) * 100;
+                    const particlePosition = new THREE.Vector3(
+                        positions[particleIndex * 3],
+                        positions[particleIndex * 3 + 1],
+                        positions[particleIndex * 3 + 2]
+                    );
+
+                    // Sauvegarde de la position précédente pour calculer le vecteur de direction
+                    const previousPosition = previousTextPositions[i] || textMesh.position.clone();
+                    previousTextPositions[i] = textMesh.position.clone();
+
+                    // Mouvement fluide vers la particule
+                    textMesh.position.lerp(particlePosition, 0.05);
+
+                    // Calcule le vecteur de direction et oriente l'objet
+                    const direction = textMesh.position.clone().sub(previousPosition);
+                    if (direction.length() > 0.001) {
+                        const targetQuaternion = new THREE.Quaternion().setFromUnitVectors(
+                            new THREE.Vector3(1, 0, 0), direction.normalize()
+                        );
+                        textMesh.quaternion.slerp(targetQuaternion, 0.1);
+                    }
+                    
+                    // Mise à jour de la couleur du texte pour correspondre au core
+                    textMesh.material.color.set(newColor);
+                    textMesh.material.emissive.set(newColor);
+                }
+            });
+        }
+        
+        composer.render();
+    }
+    
+    // Événements pour le contrôle de la souris, le plein écran et le redimensionnement
+    window.addEventListener('mousemove', onMouseMove);
+    fullscreenBtn.addEventListener('click', toggleFullscreen);
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    document.addEventListener('keydown', onKeyDown);
+
+    window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        composer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // Démarrage de l'application
+    window.onload = function() {
+        setupScene();
+        core = createCore();
+        rings = createRings();
+        particleSystem = createParticles();
+        
+        // Chargement de la police avant de créer les objets texte 3D
+        const fontLoader = new THREE.FontLoader();
+        fontLoader.load('https://cdn.jsdelivr.net/npm/three@0.128.0/examples/fonts/helvetiker_regular.typeface.json', (font) => {
+            startTextSpawning(font);
+            animate();
+        });
+    };
+</script>
+
+</body>
+</html>
